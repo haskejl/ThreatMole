@@ -178,7 +178,6 @@ fn print_results(
     println!("SOURCE CODE ANALYSIS");
     println!("====================");
     for (module_name, module) in &modules {
-        println!();
         println!("{module_name}");
         for (source_name, source_file) in &module.sources {
             println!("  Has source: \n    {source_name}");
