@@ -14,8 +14,7 @@ struct FunctionDef {
 
 #[derive(Debug)]
 struct FunctionCall {
-    name: String,
-    line: usize,
+    lines: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -33,6 +32,9 @@ struct Module {
 struct SourceFile {
     source: String,
     tree: Tree,
+    module_bindings: HashMap<String, ModuleBinding>,
+    function_calls: HashMap<String, FunctionCall>,
+    function_defs: HashMap<String, FunctionDef>,
 }
 
 // Extract the name and parameters from a function declaration.
@@ -67,19 +69,23 @@ fn get_function_definition(
 // Walk the syntax tree and collect definitions and calls.
 fn analyze(
     node: Node,
-    source: &str,
-    functions: &mut HashMap<String, FunctionDef>,
-    calls: &mut Vec<FunctionCall>,
-    modules: &mut HashMap<String, ModuleBinding>,
+    source_file: &mut SourceFile
 ) {
+    
+    let source = &source_file.source;
+    let tree = &source_file.tree;
+    let mut module_bindings = &mut source_file.module_bindings;
+    let mut function_calls = &mut source_file.function_calls;
+    let mut function_defs = &mut source_file.function_defs;
+
     match node.kind() {
         "function_declaration" => {
-            if let Some(definition) = get_function_definition(node, source) {
-                functions.insert(definition.name.clone(), definition);
+            if let Some(definition) = get_function_definition(node, &source) {
+                function_defs.insert(definition.name.clone(), definition);
             }
         }
 
-        "call_expression" => {
+        /*"call_expression" => {
             if let Some(function_node) = node.child_by_field_name("function") {
                 // Member expressions need to be built separately
                 if function_node.kind() == "identifier" || function_node.kind() == "member_expression" {
@@ -104,7 +110,7 @@ fn analyze(
                     }
                 }
             }
-        }
+        }*/
 
         _ => {}
     }
@@ -112,12 +118,12 @@ fn analyze(
     // Visit every child node.
     for i in 0..node.child_count() {
         if let Some(child) = node.child(i) {
-            analyze(child, source, functions, calls, modules);
+            analyze(child, source_file);
         }
     }
 }
 
-fn load_module_source(
+/*fn load_module_source(
     modules: &mut HashMap<String, Module>, 
     file_path: &str, 
     module_name: &str, 
@@ -159,65 +165,24 @@ fn load_module_source(
             );
         }
     }
-}
+}*/
 
 fn print_results(
-    functions: HashMap<String, FunctionDef>,
-    calls: Vec<FunctionCall>,
-    modules_referenced: HashMap<String, ModuleBinding>
+    modules: HashMap<&str, Module>
 ) {
     println!("SOURCE CODE ANALYSIS");
     println!("====================");
-
-    for (_, module) in &modules_referenced {
+    for (module_name, module) in &modules {
         println!();
-        println!("Module imported:");
-        println!("  Name:        {}", module.name);
-        println!("  Defined at:  line {}", module.line);
-    }
-
-    for call in &calls {
-        if let Some(definition) = functions.get(&call.name) {
-            println!();
-            println!("Function definition:");
-            println!("  Name:       {}", definition.name);
-            println!("  Parameters: {:?}", definition.parameters);
-            println!("  Defined at: line {}", definition.line);
-
-            println!("Function call:");
-            println!("  Name:       {}", call.name);
-            println!("  Called at:  line {}", call.line);
-
-            println!("Relationship:");
-            println!(
-                "  Call on line {} -> definition on line {}",
-                call.line, definition.line
-            );
-        } else if let Some(module) = modules_referenced.get(&call.name) {
-            println!();
-            println!("Assumed function call:");
-            println!("  Name:       {}", call.name);
-            println!("  Called at:  line {}", call.line);
-
-            println!("Relationship:");
-            println!(
-                "  Call on line {} -> assumed method from line {}",
-                call.line, module.line
-            );
-        } else {
-            println!(
-                "Unresolved call: {} at line {}",
-                call.name, call.line
-            );
+        println!("{module_name}");
+        for (source_name, source_file) in &module.sources {
+            println!("  Has source: \n    {source_name}");
+            println!("  Defines:");
+            for(def_name, def) in &source_file.function_defs {
+                println!("    {}({})", def.name, def.parameters.join(", "));
+            }
         }
     }
-        /*for (module_name, module) in &modules {
-        println!("\n=========");
-        println!(" {}", module_name);
-        for(source_loc, source) in &module.sources {
-            println!("{}", source_loc);
-        }
-    }*/
 }
 
 fn main() {
@@ -230,8 +195,17 @@ fn main() {
         return;
     }
 
-    let file_path = if &args[1][args[1].len()-3..args[1].len()] == ".js" { &args[1] } 
-        else { &format!("{}/app.js", args[1])};
+    let file_path = if &args[1][args[1].len()-3..args[1].len()] == ".js" {
+            &args[1] 
+        } 
+        else { 
+            if &args[1][args[1].len()-1..args[1].len()] == "/" {
+                &format!("{}app.js", args[1])
+            }
+            else {
+                &format!("{}/app.js", args[1])
+            }
+        };
 
     if !Path::new(file_path).exists() {
         eprintln!("File does not exist: {}", file_path);
@@ -255,18 +229,26 @@ fn main() {
     let tree = parser.parse(source, None)
         .expect("Could not parse source code");
 
-    let root = tree.root_node();
-
-    if root.has_error() {
+    if tree.root_node().has_error() {
         println!("Warning: source contains syntax errors");
     }
 
     // Analyze the syntax tree.
-    let mut functions = HashMap::new();
-    let mut calls = Vec::new();
-    let mut modules_referenced = HashMap::new();
+    let mut modules = HashMap::new();
+    modules.insert("UserApp", 
+        Module{sources: HashMap::new()});
 
-    analyze(root, source, &mut functions, &mut calls, &mut modules_referenced);
+    let core_app = modules.get_mut("UserApp").unwrap();
+    core_app.sources.insert(file_path.to_string(), 
+        SourceFile {
+            source: source.to_string(),
+            tree: tree.clone(),
+            function_calls: HashMap::new(),
+            function_defs: HashMap::new(),
+            module_bindings: HashMap::new()
+        });
+
+    analyze(tree.root_node(), core_app.sources.get_mut(file_path).unwrap());
 
     // Goal is to "lazy load", not loading any file until its required
     // app gives express() which is unresolved at this point
@@ -278,6 +260,6 @@ fn main() {
     //   if new require found, trace it to load file
     //   if neither found, print this as a case
 
-    print_results(functions, calls, modules_referenced);
+    print_results(modules);
 }
 
