@@ -205,8 +205,8 @@ fn main() {
     // such as index.js
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("Usage: cargo run <file_path>");
-        return;
+        eprintln!("Usage: cargo run <file_path/target_file.js>");
+        return
     }
 
     let file_path = if &args[1][args[1].len()-3..args[1].len()] == ".js" {
@@ -249,10 +249,14 @@ fn main() {
 
     // Analyze the syntax tree.
     let mut modules = HashMap::new();
-    modules.insert("UserApp", 
+
+    let path_parts: Vec<&str> = file_path.split("/").collect();
+    let user_app_name = path_parts.into_iter().rev().nth(1).unwrap();
+
+    modules.insert(user_app_name, 
         Module{sources: HashMap::new()});
 
-    let core_app = modules.get_mut("UserApp").unwrap();
+    let core_app = modules.get_mut(user_app_name).unwrap();
     core_app.sources.insert(file_path.to_string(), 
         SourceFile {
             source: source.to_string(),
