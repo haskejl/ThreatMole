@@ -85,32 +85,37 @@ fn analyze(
             }
         }
 
-        /*"call_expression" => {
+        "call_expression" => {
             if let Some(function_node) = node.child_by_field_name("function") {
-                // Member expressions need to be built separately
-                if function_node.kind() == "identifier" || function_node.kind() == "member_expression" {
+                if function_node.kind() == "identifier" {
                     if let Ok(name) = function_node.utf8_text(source.as_bytes()) {
                         if name.to_string() == "require" {
                             let arguments = node.child_by_field_name("arguments")
                                 .expect("Arguments not found in require")
                                 .utf8_text(source.as_bytes()).expect("string not available");
 
-                            modules.insert(arguments[2..arguments.len()-2].to_string(),
+                            module_bindings.insert(arguments[2..arguments.len()-2].to_string(),
                                 ModuleBinding {
                                 name: arguments[2..arguments.len()-2].to_string(),
                                 line: node.start_position().row + 1,
                             });
                         }
                         else {
-                            calls.push(FunctionCall {
-                                name: name.to_string(),
-                                line: node.start_position().row + 1,
-                            });
+                            if let Some(call) = function_calls.get_mut(name) {
+                                call.lines.push(node.start_position().row + 1);
+                            } else {
+                                function_calls.insert(name.to_string(), FunctionCall {
+                                    lines: vec![node.start_position().row + 1],}
+                                );
+                            }
                         }
+                            
                     }
+                } else if function_node.kind() == "member_expression" {
+
                 }
             }
-        }*/
+        }
 
         _ => {}
     }
@@ -177,9 +182,19 @@ fn print_results(
         println!("{module_name}");
         for (source_name, source_file) in &module.sources {
             println!("  Has source: \n    {source_name}");
-            println!("  Defines:");
-            for(def_name, def) in &source_file.function_defs {
-                println!("    {}({})", def.name, def.parameters.join(", "));
+            println!("      Requires:");
+            for (bind_name, binding) in &source_file.module_bindings {
+                println!("        {}", bind_name);
+            }
+            println!("      Defines:");
+            for (def_name, def) in &source_file.function_defs {
+                println!("        {}({})", def_name, def.parameters.join(", "));
+            }
+            println!("      Calls:");
+            for (call_name, call) in &source_file.function_calls {
+                println!("        {} on line(s) {}", 
+                    call_name, 
+                        call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", "));
             }
         }
     }
