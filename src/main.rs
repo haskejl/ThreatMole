@@ -19,7 +19,6 @@ struct FunctionCall {
 
 #[derive(Debug)]
 struct ModuleBinding {
-    name: String,
     line: usize,
 }
 
@@ -73,10 +72,9 @@ fn analyze(
 ) {
     
     let source = &source_file.source;
-    let tree = &source_file.tree;
-    let mut module_bindings = &mut source_file.module_bindings;
-    let mut function_calls = &mut source_file.function_calls;
-    let mut function_defs = &mut source_file.function_defs;
+    let module_bindings = &mut source_file.module_bindings;
+    let function_calls = &mut source_file.function_calls;
+    let function_defs = &mut source_file.function_defs;
 
     match node.kind() {
         "function_declaration" => {
@@ -96,7 +94,6 @@ fn analyze(
 
                             module_bindings.insert(arguments[2..arguments.len()-2].to_string(),
                                 ModuleBinding {
-                                name: arguments[2..arguments.len()-2].to_string(),
                                 line: node.start_position().row + 1,
                             });
                         }
@@ -112,7 +109,17 @@ fn analyze(
                             
                     }
                 } else if function_node.kind() == "member_expression" {
-
+                    // This should drop the parameters from the first-level method
+                    // e.g.: db.prepare(...).all()
+                    if let Ok(name) = function_node.utf8_text(source.as_bytes()) {
+                        if let Some(call) = function_calls.get_mut(name) {
+                            call.lines.push(node.start_position().row + 1);
+                        } else {
+                            function_calls.insert(name.to_string(), FunctionCall {
+                                lines: vec![node.start_position().row + 1],}
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -183,11 +190,15 @@ fn print_results(
             println!("  Has source: \n    {source_name}");
             println!("      Requires:");
             for (bind_name, binding) in &source_file.module_bindings {
-                println!("        {}", bind_name);
+                println!("        {} on line {}", bind_name, binding.line);
             }
             println!("      Defines:");
             for (def_name, def) in &source_file.function_defs {
-                println!("        {}({})", def_name, def.parameters.join(", "));
+                println!("        {}({}) on line {}", 
+                    def_name, 
+                    def.parameters.join(", "),
+                    def.line
+                );
             }
             println!("      Calls:");
             for (call_name, call) in &source_file.function_calls {
@@ -200,9 +211,7 @@ fn print_results(
 }
 
 fn main() {
-    // Currently the argument must be the directory that the file resides in.
-    // In the future it should not assume that the file is app.js and allow things
-    // such as index.js
+    // In the future this should not assume that the file is app.js if not specified 
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: cargo run <file_path/target_file.js>");
