@@ -35,6 +35,8 @@ struct SourceFile {
     function_defs: HashMap<String, FunctionDef>,
 }
 
+const JS_BUILTIN_FUNCTIONS: [&str; 6] = ["pattern.test", "console.err", "console.log", "next", "Date.now", "JSON.stringify"];
+
 // Walk the syntax tree and collect definitions and calls.
 fn analyze(
     node: Node,
@@ -98,10 +100,12 @@ fn analyze(
 
                             module_bindings.insert(arguments[2..arguments.len()-2].to_string(),
                                 ModuleBinding {
-                                line: node.start_position().row + 1,
-                            });
+                                    line: node.start_position().row + 1,
+                                }
+                            );
                         }
                         else {
+                            let name = abbreviate_function_call(name);
                             if let Some(call) = function_calls.get_mut(name) {
                                 call.lines.push(node.start_position().row + 1);
                             } else {
@@ -116,6 +120,7 @@ fn analyze(
                     // This should drop the parameters from the first-level method
                     // e.g.: db.prepare(...).all()
                     if let Ok(name) = function_node.utf8_text(source.as_bytes()) {
+                        let name = abbreviate_function_call(name);
                         if let Some(call) = function_calls.get_mut(name) {
                             call.lines.push(node.start_position().row + 1);
                         } else {
@@ -183,28 +188,39 @@ fn analyze(
     }
 }*/
 
+fn abbreviate_function_call(call_name: &str) -> &str {
+    let mut length = call_name.len();
+    
+    match call_name.find("(") {
+        None => {},
+        Some(len) => {length = len;}
+    }
+    &call_name[0..length]
+}
+
 fn generate_call_graph(src_name: &str, target_source: &SourceFile) {
     println!("CALL GRAPH ANALYSIS");
     println!("  for {}", src_name);
     println!("====================");
-    let mut unresolved_calls = Vec::new();
 
-    for (call_name, call) in &target_source.function_calls {
+    let mut unresolved = Vec::new();
+    let mut js_defined = Vec::new();
+
+    'next_call: for (call_name, call) in &target_source.function_calls {
         match target_source.function_defs.get(call_name) {
             None => {
-                //This should be refactored for reuse to strip out parameters from earlier calls
-                //and make everything more concise (also to not implement it here)
-                let mut length = call_name.len();
-                
-                match call_name.find("(") {
-                    None => {},
-                    Some(len) => {length = len;}
+                for i in 0..JS_BUILTIN_FUNCTIONS.len() {
+                    if call_name == JS_BUILTIN_FUNCTIONS[i] {
+                        js_defined.push(call_name);
+                        continue 'next_call;
+                    }
                 }
-                if let Some(_) = unresolved_calls.iter().find(|&call| *call == &call_name[0..length]) {
-                    
-                } else {
-                    unresolved_calls.push(&call_name[0..length]);
-                }
+                unresolved.push(call_name);
+                /*println!("{} on line(s) {}", 
+                    call_name, 
+                    call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", ")
+                );
+                println!("  is unresolved");*/
             },
             Some(def) => {
                 println!("{} on line(s) {}", 
@@ -217,9 +233,23 @@ fn generate_call_graph(src_name: &str, target_source: &SourceFile) {
     }
 
     println!();
+    println!("Assumed defined by JavaScript:");
+    for call_name in js_defined {
+        let call = target_source.function_calls.get(call_name).unwrap();
+        println!("  {} on line(s) {}", 
+            call_name, 
+            call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", ")
+        );
+    }
+
+    println!();
     println!("Unresolved calls:");
-    for call in unresolved_calls {
-        println!("  {call}");
+    for call_name in unresolved {
+        let call = target_source.function_calls.get(call_name).unwrap();
+        println!("  {} on line(s) {}", 
+            call_name, 
+            call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", ")
+        );
     }
 }
 
@@ -308,8 +338,10 @@ fn main() {
     let path_parts: Vec<&str> = file_path.split("/").collect();
     let user_app_name = path_parts.into_iter().rev().nth(1).unwrap();
 
-    modules.insert(user_app_name, 
-        Module{sources: HashMap::new()});
+    modules.insert(
+        user_app_name, 
+        Module{sources: HashMap::new()}
+    );
 
     let core_app = modules.get_mut(user_app_name).unwrap();
     core_app.sources.insert(file_path.to_string(), 
