@@ -35,7 +35,8 @@ struct SourceFile {
     function_defs: HashMap<String, FunctionDef>,
 }
 
-const JS_BUILTIN_FUNCTIONS: [&str; 6] = ["pattern.test", "console.err", "console.log", "next", "Date.now", "JSON.stringify"];
+const JS_BUILTIN_FUNCTIONS: [&str; 7] = ["pattern.test", "console.error", "console.log", "next", 
+    "Date.now", "JSON.stringify", "String"];
 
 // Walk the syntax tree and collect definitions and calls.
 fn analyze(
