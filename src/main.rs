@@ -179,12 +179,51 @@ fn analyze(
     }
 }*/
 
+fn generate_call_graph(src_name: &str, target_source: &SourceFile) {
+    println!("CALL GRAPH ANALYSIS");
+    println!("====================");
+    let mut unresolved_calls = Vec::new();
+
+    for (call_name, call) in &target_source.function_calls {
+        match target_source.function_defs.get(call_name) {
+            None => {
+                //This should be refactored for reuse to strip out parameters from earlier calls
+                //and make everything more concise (also to not implement it here)
+                let mut length = call_name.len();
+                
+                match call_name.find("(") {
+                    None => {},
+                    Some(len) => {length = len;}
+                }
+                if let Some(_) = unresolved_calls.iter().find(|&call| *call == &call_name[0..length]) {
+                    
+                } else {
+                    unresolved_calls.push(&call_name[0..length]);
+                }
+            },
+            Some(def) => {
+                println!("{} on line(s) {}", 
+                    call_name, 
+                    call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", ")
+                );
+                println!("  is defined on {} as {}({})", def.line, call_name, def.parameters.join(", "));
+            },
+        }
+    }
+
+    println!();
+    println!("Unresolved calls:");
+    for call in unresolved_calls {
+        println!("  {call}");
+    }
+}
+
 fn print_results(
-    modules: HashMap<&str, Module>
+    modules: &HashMap<&str, Module>
 ) {
     println!("SOURCE CODE ANALYSIS");
     println!("====================");
-    for (module_name, module) in &modules {
+    for (module_name, module) in modules {
         println!("{module_name}");
         for (source_name, source_file) in &module.sources {
             println!("  Has source: \n    {source_name}");
@@ -204,10 +243,12 @@ fn print_results(
             for (call_name, call) in &source_file.function_calls {
                 println!("        {} on line(s) {}", 
                     call_name, 
-                        call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", "));
+                    call.lines.iter().map(|n| n.to_string()).collect::<Vec<String>>().join(", ")
+                );
             }
         }
     }
+    println!();
 }
 
 fn main() {
@@ -287,6 +328,8 @@ fn main() {
     //   if new require found, trace it to load file
     //   if neither found, print this as a case
 
-    print_results(modules);
+    print_results(&modules);
+    let core_app = modules.get(user_app_name).unwrap();
+    generate_call_graph(user_app_name, &core_app.sources.get(file_path).unwrap());
 }
 
