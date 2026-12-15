@@ -7,7 +7,6 @@ use tree_sitter::{Node, Parser, Tree};
 
 #[derive(Debug)]
 struct FunctionDef {
-    name: String,
     parameters: Vec<String>,
     line: usize,
 }
@@ -36,35 +35,6 @@ struct SourceFile {
     function_defs: HashMap<String, FunctionDef>,
 }
 
-// Extract the name and parameters from a function declaration.
-fn get_function_definition(
-    node: Node,
-    source: &str,
-) -> Option<FunctionDef> {
-    let name_node = node.child_by_field_name("name")?;
-    let params_node = node.child_by_field_name("parameters")?;
-
-    let name = name_node.utf8_text(source.as_bytes()).ok()?.to_string();
-
-    let mut parameters = Vec::new();
-
-    for i in 0..params_node.named_child_count() {
-        let parameter = params_node.named_child(i.try_into().unwrap())?;
-
-        if parameter.kind() == "identifier" {
-            parameters.push(
-                parameter.utf8_text(source.as_bytes()).ok()?.to_string()
-            );
-        }
-    }
-
-    Some(FunctionDef {
-        name,
-        parameters,
-        line: node.start_position().row + 1,
-    })
-}
-
 // Walk the syntax tree and collect definitions and calls.
 fn analyze(
     node: Node,
@@ -78,9 +48,43 @@ fn analyze(
 
     match node.kind() {
         "function_declaration" => {
-            if let Some(definition) = get_function_definition(node, &source) {
-                function_defs.insert(definition.name.clone(), definition);
+            let name: String;
+            let mut parameters = Vec::new();
+            let line = node.start_position().row + 1;
+
+            match node.child_by_field_name("name") {
+                None => {
+                    eprintln!("Malformed function declaration on line {}", line);
+                    name = "Malformed Function".to_string();
+                },
+                Some(name_node) => {
+                    match name_node.utf8_text(source.as_bytes()) {
+                        Err(e) => {
+                            eprintln!("Malformed function declaration (invalid UTF-8) on line {}\n{}", line, e);
+                            name = "Malformed Function (Bad UTF-8)".to_string();
+                        }
+                        Ok(node_text) => {
+                            name = node_text.to_string();
+                        }
+                    }
+                }
             }
+            match node.child_by_field_name("parameters") {
+                None => {eprintln!("Malformed function definition parameters on line {}", line)}
+                Some(params_node) => {
+                    for i in 0..params_node.named_child_count() {
+                        let parameter = params_node.named_child(i.try_into().unwrap()).unwrap();
+
+                        if parameter.kind() == "identifier" {
+                            parameters.push(
+                                parameter.utf8_text(source.as_bytes()).unwrap().to_string()
+                            );
+                        }
+                    }
+                }
+            }
+
+            function_defs.insert(name, FunctionDef {parameters, line});
         }
 
         "call_expression" => {
@@ -181,6 +185,7 @@ fn analyze(
 
 fn generate_call_graph(src_name: &str, target_source: &SourceFile) {
     println!("CALL GRAPH ANALYSIS");
+    println!("  for {}", src_name);
     println!("====================");
     let mut unresolved_calls = Vec::new();
 
